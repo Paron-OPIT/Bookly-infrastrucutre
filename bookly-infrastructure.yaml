@@ -1,0 +1,351 @@
+AWSTemplateFormatVersion: 2010-09-09
+Description: Reusable cloudformation template provisioning a standard VPC from a single CIDR range parameter
+
+Parameters:
+    albcertificatearn:
+        Type: String
+        Description: ACM certificate ARN for the ALB in eu-west-1
+    cloudfrontprefixlistid:
+        Type: String
+        Description: AWS-managed CloudFront origin-facing prefix list ID
+    vpccidr:
+        Type: String
+        Description: VPC Cidr range
+        Default: "10.0.0.0/16"
+        ConstraintDescription: The VPC CIDR must be 10.0.0.0/16.
+        AllowedPattern: "^10\\.0\\.0\\.0/16$"
+    defaultroutecidr:
+        Type: String
+        Description: Default route destination CIDR
+        Default: "0.0.0.0/0"
+    amiid:
+        Type: AWS::EC2::Image::Id
+        Description: Amazon Linux 2023 AMI ID
+
+Resources:
+    vpc:
+        Type: AWS::EC2::VPC
+        Properties:
+            CidrBlock: !Ref vpccidr
+            EnableDnsHostnames: True
+            EnableDnsSupport: True
+            Tags:
+                - Key: Name
+                  Value: vpc
+    vpcpubsubneta:
+        Type: AWS::EC2::Subnet
+        Properties:
+            AvailabilityZone: !Select
+                - 0
+                - !GetAZs
+                  Ref: "AWS::Region"
+            CidrBlock: !Select [0, !Cidr [!GetAtt vpc.CidrBlock, 6, 8]]
+            Tags:
+                - Key: Name
+                  Value: vpc-pubsubneta
+            VpcId: !Ref vpc
+    vpcpubsubnetb:
+        Type: AWS::EC2::Subnet
+        Properties:
+            AvailabilityZone: !Select
+                - 1
+                - !GetAZs
+                  Ref: "AWS::Region"
+            CidrBlock: !Select [1, !Cidr [!GetAtt vpc.CidrBlock, 6, 8]]
+            Tags:
+                - Key: Name
+                  Value: vpc-pubsubnetb
+            VpcId: !Ref vpc
+    vpcappsubneta:
+        Type: AWS::EC2::Subnet
+        Properties:
+            AvailabilityZone: !Select
+                - 0
+                - !GetAZs
+                  Ref: "AWS::Region"
+            CidrBlock: !Select [2, !Cidr [!GetAtt vpc.CidrBlock, 6, 8]]
+            Tags:
+                - Key: Name
+                  Value: vpc-appsubneta
+            VpcId: !Ref vpc
+    vpcappsubnetb:
+        Type: AWS::EC2::Subnet
+        Properties:
+            AvailabilityZone: !Select
+                - 1
+                - !GetAZs
+                  Ref: "AWS::Region"
+            CidrBlock: !Select [3, !Cidr [!GetAtt vpc.CidrBlock, 6, 8]]
+            Tags:
+                - Key: Name
+                  Value: vpc-appsubnetb
+            VpcId: !Ref vpc
+    vpcdbsubneta:
+        Type: AWS::EC2::Subnet
+        Properties:
+            AvailabilityZone: !Select
+                - 0
+                - !GetAZs
+                  Ref: "AWS::Region"
+            CidrBlock: !Select [4, !Cidr [!GetAtt vpc.CidrBlock, 6, 8]]
+            Tags:
+                - Key: Name
+                  Value: vpc-dbsubneta
+            VpcId: !Ref vpc
+    vpcdbsubnetb:
+        Type: AWS::EC2::Subnet
+        Properties:
+            AvailabilityZone: !Select
+                - 1
+                - !GetAZs
+                  Ref: "AWS::Region"
+            CidrBlock: !Select [5, !Cidr [!GetAtt vpc.CidrBlock, 6, 8]]
+            Tags:
+                - Key: Name
+                  Value: vpc-dbsubnetb
+            VpcId: !Ref vpc
+    vpcigw:
+        Type: AWS::EC2::InternetGateway
+        Properties:
+            Tags:
+                - Key: Name
+                  Value: vpc-igw
+    vpcigwattach:
+        Type: AWS::EC2::VPCGatewayAttachment
+        Properties:
+            InternetGatewayId: !Ref vpcigw
+            VpcId: !Ref vpc
+    vpcnatgweipa:
+        Type: AWS::EC2::EIP
+        Properties:
+            Domain: vpc
+            Tags:
+                - Key: Name
+                  Value: vpc-natgweipa
+    vpcnatgweipb:
+        Type: AWS::EC2::EIP
+        Properties:
+            Domain: vpc
+            Tags:
+                - Key: Name
+                  Value: vpc-natgweipb
+    vpcnatgwa:
+        Type: AWS::EC2::NatGateway
+        DependsOn: 
+                    - vpcnatpubroute
+                    - vpcpubarouetableass
+        Properties:
+            AllocationId: !GetAtt vpcnatgweipa.AllocationId
+            SubnetId: !Ref vpcpubsubneta
+            Tags:
+                - Key: Name
+                  Value: vpc-natgwa
+    vpcnatgwb:
+        Type: AWS::EC2::NatGateway
+        DependsOn:
+                    - vpcnatpubroute
+                    - vpcpubbrouetableass
+        Properties:
+            AllocationId: !GetAtt vpcnatgweipb.AllocationId
+            SubnetId: !Ref vpcpubsubnetb
+            Tags:
+                - Key: Name
+                  Value: vpc-natgwb
+    vpcpubroutetable:
+        Type: AWS::EC2::RouteTable
+        Properties:
+            Tags:
+                - Key: Name
+                  Value: vpc-pubroutetable
+            VpcId: !Ref vpc
+    vpcapproutetablea:
+        Type: AWS::EC2::RouteTable
+        Properties:
+            Tags:
+                - Key: Name
+                  Value: vpc-approutetablea
+            VpcId: !Ref vpc
+    vpcapproutetableb:
+        Type: AWS::EC2::RouteTable
+        Properties:
+            Tags:
+                - Key: Name
+                  Value: vpc-approutetableb
+            VpcId: !Ref vpc
+    vpcdbroutetable:
+        Type: AWS::EC2::RouteTable
+        Properties:
+            Tags:
+                - Key: Name
+                  Value: vpc-dbroutetable
+            VpcId: !Ref vpc
+    vpcpubarouetableass:
+        Type: AWS::EC2::SubnetRouteTableAssociation
+        Properties:
+            RouteTableId: !Ref vpcpubroutetable
+            SubnetId: !Ref vpcpubsubneta
+    vpcpubbrouetableass:
+        Type: AWS::EC2::SubnetRouteTableAssociation
+        Properties:
+            RouteTableId: !Ref vpcpubroutetable
+            SubnetId: !Ref vpcpubsubnetb
+    vpcapparouetableassa:
+        Type: AWS::EC2::SubnetRouteTableAssociation
+        Properties:
+            RouteTableId: !Ref vpcapproutetablea
+            SubnetId: !Ref vpcappsubneta
+    vpcapparouetableassb:
+        Type: AWS::EC2::SubnetRouteTableAssociation
+        Properties:
+            RouteTableId: !Ref vpcapproutetableb
+            SubnetId: !Ref vpcappsubnetb
+    vpcdbarouetableassa:
+        Type: AWS::EC2::SubnetRouteTableAssociation
+        Properties:
+            RouteTableId: !Ref vpcdbroutetable
+            SubnetId: !Ref vpcdbsubneta
+    vpcdbbrouetableassa:
+        Type: AWS::EC2::SubnetRouteTableAssociation
+        Properties:
+            RouteTableId: !Ref vpcdbroutetable
+            SubnetId: !Ref vpcdbsubnetb
+    vpcnatpubroute:
+        Type: AWS::EC2::Route
+        DependsOn: vpcigwattach
+        Properties:
+            DestinationCidrBlock: !Ref defaultroutecidr
+            RouteTableId: !Ref vpcpubroutetable
+            GatewayId: !Ref vpcigw
+    vpcnatapproutea:
+        Type: AWS::EC2::Route
+        Properties:
+            DestinationCidrBlock: !Ref defaultroutecidr
+            RouteTableId: !Ref vpcapproutetablea
+            NatGatewayId: !Ref vpcnatgwa
+    vpcnatapprouteb:
+        Type: AWS::EC2::Route
+        Properties:
+            DestinationCidrBlock: !Ref defaultroutecidr
+            RouteTableId: !Ref vpcapproutetableb
+            NatGatewayId: !Ref vpcnatgwb
+    booklylaunchtemplate:
+        Type: AWS::EC2::LaunchTemplate
+        Properties:
+            LaunchTemplateData:
+                ImageId: !Ref amiid
+                InstanceType: t3.medium
+                SecurityGroupIds:
+                    - !Ref booklyec2securitygroup
+                IamInstanceProfile:
+                    Arn: !GetAtt booklyinstanceprofile.Arn
+    booklyautoscalinggroup:
+        Type: AWS::AutoScaling::AutoScalingGroup
+        DependsOn:
+         - vpcnatapproutea
+         - vpcnatapprouteb
+         - vpcapparouetableassa
+         - vpcapparouetableassb
+        Properties:
+            VPCZoneIdentifier:
+                - !Ref vpcappsubneta
+                - !Ref vpcappsubnetb
+
+            LaunchTemplate:
+                LaunchTemplateId: !Ref booklylaunchtemplate
+                Version: !GetAtt booklylaunchtemplate.LatestVersionNumber
+
+            MinSize: 3
+            DesiredCapacity: 3
+            MaxSize: 8
+            TargetGroupARNs:
+                - !Ref booklytargetgroup
+
+            HealthCheckType: ELB
+            HealthCheckGracePeriod: 300
+    booklyalbsecuritygroup:
+        Type: AWS::EC2::SecurityGroup
+        Properties:
+            GroupDescription: Security group for Bookly ALB
+            VpcId: !Ref vpc
+            SecurityGroupIngress:
+                - IpProtocol: tcp
+                  FromPort: 443
+                  ToPort: 443
+                  SourcePrefixListId: !Ref cloudfrontprefixlistid
+            Tags:
+                - Key: Name
+                  Value: bookly-alb-sg
+    booklyec2securitygroup:
+        Type: AWS::EC2::SecurityGroup
+        Properties:
+            GroupDescription: Security group for Bookly EC2 instances
+            VpcId: !Ref vpc
+            SecurityGroupIngress:
+                - IpProtocol: tcp
+                  FromPort: 8800
+                  ToPort: 8800
+                  SourceSecurityGroupId: !Ref booklyalbsecuritygroup
+            Tags:
+                - Key: Name
+                  Value: bookly-ec2-sg
+    booklyec2role:
+        Type: AWS::IAM::Role
+        Properties:
+            AssumeRolePolicyDocument:
+                Version: '2012-10-17'
+                Statement:
+                    - Effect: Allow
+                      Principal:
+                          Service:
+                              - ec2.amazonaws.com
+                      Action:
+                          - sts:AssumeRole
+            ManagedPolicyArns:
+                - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+    booklyinstanceprofile:
+        Type: AWS::IAM::InstanceProfile
+        Properties:
+            Roles:
+                - !Ref booklyec2role
+    booklytargetgroup:
+        Type: AWS::ElasticLoadBalancingV2::TargetGroup
+        Properties:
+            Name: bookly-target-group
+            VpcId: !Ref vpc
+            Protocol: HTTPS
+            Port: 8800
+            TargetType: instance
+            HealthCheckProtocol: HTTPS
+            HealthCheckPort: traffic-port
+            HealthCheckPath: /health
+            Matcher:
+                HttpCode: "200"
+            Tags:
+                - Key: Name
+                  Value: bookly-target-group
+    booklyalb:
+        Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+        Properties:
+            Name: bookly-alb
+            Scheme: internet-facing
+            Type: application
+            IpAddressType: ipv4
+            SecurityGroups:
+                - !Ref booklyalbsecuritygroup
+            Subnets:
+                - !Ref vpcpubsubneta
+                - !Ref vpcpubsubnetb
+            Tags:
+                - Key: Name
+                  Value: bookly-alb
+    booklylistener:
+        Type: AWS::ElasticLoadBalancingV2::Listener
+        Properties:
+            LoadBalancerArn: !Ref booklyalb
+            Port: 443
+            Protocol: HTTPS
+            Certificates:
+                - CertificateArn: !Ref albcertificatearn
+            DefaultActions:
+                - Type: forward
+                  TargetGroupArn: !Ref booklytargetgroup
